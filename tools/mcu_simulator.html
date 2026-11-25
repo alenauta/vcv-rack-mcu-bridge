@@ -1,0 +1,1038 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MCU Bridge Hardware Simulator (WebMIDI)</title>
+<style>
+  :root {
+    --bg: #111418;
+    --chassis: #1a1f27;
+    --strip: #202630;
+    --border: #2f3846;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #38bdf8;
+    --led-off: #272e3a;
+    --led-green: #22c55e;
+    --led-amber: #f59e0b;
+    --led-red: #ef4444;
+    --led-cyan: #06b6d4;
+  }
+  * { box-sizing: border-box; user-select: none; }
+  body {
+    margin: 0;
+    padding: 16px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 13px;
+  }
+  .console {
+    max-width: 1120px;
+    margin: 0 auto;
+    background: var(--chassis);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+  }
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 14px;
+  }
+  .title {
+    font-weight: 700;
+    font-size: 15px;
+    letter-spacing: 0.8px;
+    color: #fff;
+    margin-right: auto;
+  }
+  .title span { color: var(--accent); font-weight: 600; font-size: 12px; margin-left: 6px; }
+  .control-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+  select, button {
+    background: #14181f;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 5px 8px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  select:hover, button:hover { border-color: #4b586e; }
+  .status-banner {
+    display: none;
+    background: #3b1d1d;
+    border: 1px solid #7f2b2b;
+    color: #fecaca;
+    padding: 8px 12px;
+    border-radius: 6px;
+    margin-bottom: 12px;
+    font-size: 12px;
+  }
+  .status-banner.visible { display: block; }
+  .status-banner code { background: rgba(0,0,0,0.35); padding: 2px 5px; border-radius: 3px; }
+
+  .nav-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    background: #14181f;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 14px;
+  }
+  .assign-display {
+    background: #090b0e;
+    border: 1px solid #301a1a;
+    border-radius: 5px;
+    padding: 4px 10px;
+    font-family: "SF Mono", Menlo, Consolas, monospace;
+    font-size: 20px;
+    font-weight: 700;
+    color: #ff453a;
+    text-shadow: 0 0 8px rgba(255, 69, 58, 0.55);
+    min-width: 52px;
+    text-align: center;
+    letter-spacing: 2px;
+  }
+  .nav-sep { width: 1px; height: 26px; background: var(--border); margin: 0 4px; }
+  .hw-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #232a35;
+    border: 1px solid #394455;
+    padding: 6px 10px;
+    border-radius: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #d0d7de;
+    transition: background 0.1s;
+  }
+  .hw-btn:active { transform: translateY(1px); }
+  .hw-btn .led {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--led-off);
+    box-shadow: inset 0 1px 2px rgba(0,0,0,0.6);
+  }
+  .hw-btn.lit-cyan .led { background: var(--led-cyan); box-shadow: 0 0 6px var(--led-cyan); }
+  .hw-btn.lit-amber .led { background: var(--led-amber); box-shadow: 0 0 6px var(--led-amber); }
+  .hw-btn.lit-green .led { background: var(--led-green); box-shadow: 0 0 6px var(--led-green); }
+  .hw-btn.lit-red .led { background: var(--led-red); box-shadow: 0 0 6px var(--led-red); }
+  .hw-btn.lit-amber { border-color: #b45309; background: #2c2416; }
+
+  .strips {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 10px;
+  }
+  .strip {
+    background: var(--strip);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 6px 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+  .strip-num {
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: 0.6px;
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    padding: 0 2px;
+  }
+  .touch-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--led-off);
+  }
+  .touch-dot.active { background: var(--led-amber); box-shadow: 0 0 6px var(--led-amber); }
+
+  .lcd {
+    width: 100%;
+    background: #0a1014;
+    border: 1px solid #2a3946;
+    border-top: 3px solid #2d3748;
+    border-radius: 4px;
+    padding: 6px 4px;
+    font-family: "SF Mono", Menlo, Consolas, monospace;
+    text-align: center;
+    transition: border-color 0.15s, background-color 0.15s;
+  }
+  .lcd-row1 {
+    font-size: 12px;
+    font-weight: 700;
+    color: #f1f5f9;
+    white-space: pre;
+    line-height: 1.3;
+    min-height: 16px;
+  }
+  .lcd-row2 {
+    font-size: 11px;
+    color: #7dd3fc;
+    white-space: pre;
+    line-height: 1.3;
+    min-height: 15px;
+    margin-top: 2px;
+  }
+
+  /* V-Pot Encoder + 11 LED Ring */
+  .vpot-wrap {
+    position: relative;
+    width: 64px;
+    height: 64px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: ns-resize;
+  }
+  .vpot-svg { position: absolute; inset: 0; width: 64px; height: 64px; pointer-events: none; }
+  .vpot-cap {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #4b5563, #1f242d);
+    border: 1px solid #5b677a;
+    box-shadow: 0 3px 6px rgba(0,0,0,0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #94a3b8;
+    font-size: 9px;
+    font-weight: 700;
+  }
+  .vpot-cap:active { transform: scale(0.95); }
+
+  .strip-btns {
+    display: flex;
+    gap: 5px;
+    width: 100%;
+    justify-content: center;
+  }
+  .strip-btns .hw-btn {
+    padding: 4px 6px;
+    font-size: 10px;
+    flex: 1;
+    justify-content: center;
+  }
+
+  /* Motorized Fader */
+  .fader-track {
+    position: relative;
+    width: 38px;
+    height: 170px;
+    background: #0f1318;
+    border: 1px solid #2b3340;
+    border-radius: 5px;
+    cursor: pointer;
+    touch-action: none;
+  }
+  .fader-slot {
+    position: absolute;
+    left: 50%;
+    top: 12px;
+    bottom: 12px;
+    width: 4px;
+    transform: translateX(-50%);
+    background: #050709;
+    border-radius: 2px;
+  }
+  .fader-cap {
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    height: 24px;
+    background: linear-gradient(180deg, #525d70 0%, #2c3442 48%, #1d232d 52%, #394354 100%);
+    border: 1px solid #6b788e;
+    border-radius: 3px;
+    box-shadow: 0 3px 6px rgba(0,0,0,0.6);
+    pointer-events: none;
+  }
+  .fader-cap::after {
+    content: "";
+    position: absolute;
+    left: 3px;
+    right: 3px;
+    top: 50%;
+    height: 2px;
+    transform: translateY(-50%);
+    background: #e2e8f0;
+  }
+  .fader-val {
+    font-family: "SF Mono", Menlo, Consolas, monospace;
+    font-size: 10px;
+    color: var(--muted);
+  }
+
+  .log-panel {
+    margin-top: 14px;
+    background: #0d1117;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px;
+  }
+  .log-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .log-header span { font-size: 11px; font-weight: 600; color: var(--muted); margin-right: auto; text-transform: uppercase; }
+  .log-body {
+    height: 120px;
+    overflow-y: auto;
+    font-family: "SF Mono", Menlo, Consolas, monospace;
+    font-size: 11px;
+    line-height: 1.45;
+  }
+  .log-rx { color: #7dd3fc; }
+  .log-tx { color: #86efac; }
+  .log-sys { color: #fbbf24; }
+</style>
+</head>
+<body>
+<div class="console">
+  <div class="topbar">
+    <div class="title">MCU HARDWARE SIMULATOR <span>WebMIDI + SysEx</span></div>
+    <div class="control-group">
+      <label for="midiIn">From Rack (IN)</label>
+      <select id="midiIn"><option value="">(No port)</option></select>
+    </div>
+    <div class="control-group">
+      <label for="midiOut">To Rack (OUT)</label>
+      <select id="midiOut"><option value="">(No port)</option></select>
+    </div>
+    <div class="control-group">
+      <label for="modelId">Model ID</label>
+      <select id="modelId">
+        <option value="20" selected>0x14 MCU Pro</option>
+        <option value="16">0x10 Logic Ctrl</option>
+        <option value="21">0x15 MCU XT</option>
+        <option value="17">0x11 Logic XT</option>
+      </select>
+    </div>
+  </div>
+
+  <div id="statusBanner" class="status-banner"></div>
+
+  <div class="nav-bar">
+    <div class="assign-display" id="assignDisplay" title="2-Digit MCU Assignment Display (CC 0x4B / 0x4A)">--</div>
+    <div class="nav-sep"></div>
+    <button class="hw-btn" id="btnPrevDev" title="Note 0x28 (Track)"><span class="led"></span>Prev Dev</button>
+    <button class="hw-btn" id="btnNextDev" title="Note 0x29 (Send)"><span class="led"></span>Next Dev</button>
+    <button class="hw-btn" id="btnDevMode" title="Note 0x2B (Plug-in)"><span class="led"></span>Dev Mode</button>
+    <div class="nav-sep"></div>
+    <button class="hw-btn" id="btnBankLeft" title="Note 0x2E"><span class="led"></span>Bank &lt;</button>
+    <button class="hw-btn" id="btnBankRight" title="Note 0x2F"><span class="led"></span>Bank &gt;</button>
+    <button class="hw-btn" id="btnChLeft" title="Note 0x30"><span class="led"></span>Ch &lt;</button>
+    <button class="hw-btn" id="btnChRight" title="Note 0x31"><span class="led"></span>Ch &gt;</button>
+    <div class="nav-sep"></div>
+    <button class="hw-btn" id="btnShift" title="Note 0x46 (Toggle latch for Fine mode)"><span class="led"></span>Shift (Fine)</button>
+    <button class="hw-btn" id="btnSync" title="Sends SysEx Device Query 0x00 + Global View 0x33"><span class="led"></span>Sync / Query</button>
+  </div>
+
+  <div class="strips" id="stripsContainer"></div>
+
+  <div class="log-panel">
+    <div class="log-header">
+      <span>MIDI Monitor (Drag or scroll V-Pots, click cap to reset/cycle, drag faders)</span>
+      <button id="btnPauseLog">Pause</button>
+      <button id="btnClearLog">Clear</button>
+    </div>
+    <div class="log-body" id="logBody"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const STRIP_COUNT = 8;
+  const LCD_WIDTH = 56;
+  const LCD_TOTAL = 112;
+
+  const COLOR_MAP = [
+    { border: '#2d3748', bg: '#0a1014' }, // 0 Off
+    { border: '#ef4444', bg: '#1e1012' }, // 1 Red
+    { border: '#22c55e', bg: '#0d1b14' }, // 2 Green
+    { border: '#eab308', bg: '#1d1a0d' }, // 3 Yellow
+    { border: '#3b82f6', bg: '#0e1624' }, // 4 Blue
+    { border: '#d946ef', bg: '#1d1022' }, // 5 Magenta
+    { border: '#06b6d4', bg: '#0a1920' }, // 6 Cyan
+    { border: '#e2e8f0', bg: '#181c22' }  // 7 White
+  ];
+
+  const state = {
+    midiAccess: null,
+    selectedIn: null,
+    selectedOut: null,
+    lcd: new Array(LCD_TOTAL).fill(' '),
+    colors: new Array(STRIP_COUNT).fill(0),
+    faders: new Array(STRIP_COUNT).fill(0),
+    touched: new Array(STRIP_COUNT).fill(false),
+    rings: new Array(STRIP_COUNT).fill(0),
+    shiftLatched: false,
+    assignLeft: '-',
+    assignRight: '-',
+    logPaused: false
+  };
+
+  const ui = {
+    midiIn: document.getElementById('midiIn'),
+    midiOut: document.getElementById('midiOut'),
+    modelId: document.getElementById('modelId'),
+    statusBanner: document.getElementById('statusBanner'),
+    assignDisplay: document.getElementById('assignDisplay'),
+    stripsContainer: document.getElementById('stripsContainer'),
+    logBody: document.getElementById('logBody'),
+    btnPrevDev: document.getElementById('btnPrevDev'),
+    btnNextDev: document.getElementById('btnNextDev'),
+    btnDevMode: document.getElementById('btnDevMode'),
+    btnBankLeft: document.getElementById('btnBankLeft'),
+    btnBankRight: document.getElementById('btnBankRight'),
+    btnChLeft: document.getElementById('btnChLeft'),
+    btnChRight: document.getElementById('btnChRight'),
+    btnShift: document.getElementById('btnShift'),
+    btnSync: document.getElementById('btnSync'),
+    btnPauseLog: document.getElementById('btnPauseLog'),
+    btnClearLog: document.getElementById('btnClearLog'),
+    strips: []
+  };
+
+  /**
+   * Formats a byte array as an uppercase hexadecimal string.
+   * @param {ArrayLike<number>} bytes Raw MIDI bytes.
+   * @return {string} Space-separated hex string.
+   */
+  function bytesToHex(bytes) {
+    const parts = [];
+    for (let i = 0; i < bytes.length; i++) {
+      parts.push(bytes[i].toString(16).toUpperCase().padStart(2, '0'));
+    }
+    return parts.join(' ');
+  }
+
+  /**
+   * Appends a timestamped entry to the on-page MIDI monitor log.
+   * @param {'rx'|'tx'|'sys'} dir Message direction or system event category.
+   * @param {string} summary Human-readable decoded message description.
+   * @param {ArrayLike<number>=} bytes Optional raw MIDI bytes to print alongside.
+   * @return {void}
+   */
+  function addLog(dir, summary, bytes) {
+    if (state.logPaused) return;
+    const line = document.createElement('div');
+    line.className = `log-${dir}`;
+    const tag = dir.toUpperCase().padEnd(3, ' ');
+    const hex = bytes ? `  [${bytesToHex(bytes)}]` : '';
+    line.textContent = `${tag} ${summary}${hex}`;
+    ui.logBody.appendChild(line);
+    while (ui.logBody.children.length > 120) {
+      ui.logBody.removeChild(ui.logBody.firstChild);
+    }
+    ui.logBody.scrollTop = ui.logBody.scrollHeight;
+  }
+
+  /**
+   * Shows or hides the top diagnostic banner.
+   * @param {string} html HTML message to display; empty string hides banner.
+   * @return {void}
+   */
+  function setBanner(html) {
+    if (!html) {
+      ui.statusBanner.classList.remove('visible');
+      ui.statusBanner.innerHTML = '';
+    } else {
+      ui.statusBanner.innerHTML = html;
+      ui.statusBanner.classList.add('visible');
+    }
+  }
+
+  /**
+   * Sends a raw MIDI byte array to the currently selected MIDI output port.
+   * @param {number[]} bytes MIDI message bytes to transmit.
+   * @param {string} label Human-readable description for the monitor log.
+   * @return {void}
+   */
+  function sendMidi(bytes, label) {
+    if (!state.selectedOut) {
+      addLog('sys', `Not sent (no MIDI OUT selected): ${label}`);
+      return;
+    }
+    try {
+      state.selectedOut.send(bytes);
+      addLog('tx', label, bytes);
+    } catch (err) {
+      addLog('sys', `MIDI TX error: ${err.message}`);
+    }
+  }
+
+  /**
+   * Sends a standard MCU momentary button press (Note On 0x7F followed by 0x00).
+   * @param {number} note MCU note number (0x00..0x7F).
+   * @param {string} name Button name for the monitor log.
+   * @return {void}
+   */
+  function sendButtonClick(note, name) {
+    sendMidi([0x90, note & 0x7F, 0x7F], `${name} DOWN`);
+    sendMidi([0x90, note & 0x7F, 0x00], `${name} UP`);
+  }
+
+  /**
+   * Decodes an MCU 7-segment character code (CC 0x4A / 0x4B) to a printable char.
+   * @param {number} code 7-bit MCU assignment display byte.
+   * @return {string} Single display character.
+   */
+  function decodeSevenSegment(code) {
+    const v = code & 0x3F;
+    if (v >= 0x30 && v <= 0x39) return String.fromCharCode(v);
+    if (v >= 0x01 && v <= 0x1A) return String.fromCharCode(64 + v);
+    if (v === 0x2D) return '-';
+    return ' ';
+  }
+
+  /**
+   * Re-renders all 8 LCD scribble strips and their X-Touch backlight colors.
+   * @return {void}
+   */
+  function renderLcd() {
+    for (let i = 0; i < STRIP_COUNT; i++) {
+      const top = state.lcd.slice(i * 7, i * 7 + 7).join('');
+      const bot = state.lcd.slice(LCD_WIDTH + i * 7, LCD_WIDTH + i * 7 + 7).join('');
+      const stripUi = ui.strips[i];
+      stripUi.lcdRow1.textContent = top;
+      stripUi.lcdRow2.textContent = bot;
+      const palette = COLOR_MAP[state.colors[i] & 0x07] || COLOR_MAP[0];
+      stripUi.lcd.style.borderTopColor = palette.border;
+      stripUi.lcd.style.backgroundColor = palette.bg;
+    }
+  }
+
+  /**
+   * Updates the visual knob ring LEDs for a given strip from an MCU V-Pot ring byte.
+   * @param {number} strip Strip index (0..7).
+   * @param {number} ringByte MCU CC 0x30..0x37 payload byte.
+   * @return {void}
+   */
+  function renderVPotRing(strip, ringByte) {
+    state.rings[strip] = ringByte;
+    const pos = ringByte & 0x0F;        // 0=off, 1..11
+    const mode = (ringByte >> 4) & 0x03; // 0=dot, 1=boost/cut, 2=wrap, 3=spread
+    const leds = ui.strips[strip].ringLeds;
+
+    for (let i = 0; i < 11; i++) {
+      const idx = i + 1; // 1..11
+      let lit = false;
+      if (pos >= 1 && pos <= 11) {
+        if (mode === 0) {
+          lit = (idx === pos);
+        } else if (mode === 1) {
+          lit = (pos >= 6) ? (idx >= 6 && idx <= pos) : (idx <= 6 && idx >= pos);
+        } else if (mode === 2) {
+          lit = (idx <= pos);
+        } else {
+          const dist = Math.abs(pos - 6);
+          lit = Math.abs(idx - 6) <= dist;
+        }
+      }
+      leds[i].setAttribute('fill', lit ? '#38bdf8' : '#2a3342');
+    }
+  }
+
+  /**
+   * Positions a strip's visual motorized fader cap from a 14-bit value (0..16383).
+   * @param {number} strip Strip index (0..7).
+   * @param {number} val14 14-bit pitch bend value in [0, 16383].
+   * @return {void}
+   */
+  function renderFader(strip, val14) {
+    const clamped = Math.max(0, Math.min(16383, Math.round(val14)));
+    state.faders[strip] = clamped;
+    const stripUi = ui.strips[strip];
+    const norm = clamped / 16383;
+    const trackH = 170;
+    const capH = 24;
+    const topPx = (1 - norm) * (trackH - capH);
+    stripUi.faderCap.style.top = `${topPx.toFixed(1)}px`;
+    stripUi.faderVal.textContent = `${Math.round(norm * 100)}%`;
+  }
+
+  /**
+   * Toggles a CSS LED class on a button element.
+   * @param {HTMLElement} btn Target button element.
+   * @param {string} cls CSS class name for lit state (e.g. 'lit-cyan').
+   * @param {boolean} on Whether the LED should be lit.
+   * @return {void}
+   */
+  function setButtonLed(btn, cls, on) {
+    if (!btn) return;
+    btn.classList.toggle(cls, !!on);
+  }
+
+  /**
+   * Parses and applies an incoming MIDI message from VCV Rack MCU Bridge.
+   * @param {MIDIMessageEvent} event WebMIDI input event.
+   * @return {void}
+   */
+  function handleIncomingMidi(event) {
+    const data = event.data;
+    if (!data || data.length === 0) return;
+
+    // SysEx: Mackie header F0 00 00 66 <modelId> <cmd> ... F7
+    if (data[0] === 0xF0) {
+      if (data.length >= 7 && data[1] === 0x00 && data[2] === 0x00 && data[3] === 0x66) {
+        const cmd = data[5];
+        if (cmd === 0x12 && data.length >= 8) {
+          const offset = data[6];
+          let text = '';
+          for (let i = 7; i < data.length - 1; i++) {
+            const idx = offset + (i - 7);
+            const ch = String.fromCharCode(data[i] & 0x7F);
+            text += ch;
+            if (idx >= 0 && idx < LCD_TOTAL) {
+              state.lcd[idx] = ch;
+            }
+          }
+          renderLcd();
+          addLog('rx', `LCD[${offset}] "${text}"`);
+          return;
+        }
+        if (cmd === 0x72 && data.length >= 15) {
+          for (let i = 0; i < STRIP_COUNT; i++) {
+            state.colors[i] = data[6 + i] & 0x07;
+          }
+          renderLcd();
+          addLog('rx', `Colors [${state.colors.join(',')}]`);
+          return;
+        }
+        if (cmd === 0x01) {
+          addLog('rx', 'MCU Host Connection Reply', data);
+          return;
+        }
+      }
+      addLog('rx', 'SysEx', data);
+      return;
+    }
+
+    const status = data[0] & 0xF0;
+    const ch = data[0] & 0x0F;
+
+    // Pitch Bend (0xE0..0xE7): Motorized Faders
+    if (status === 0xE0 && data.length >= 3 && ch < STRIP_COUNT) {
+      const val14 = ((data[2] & 0x7F) << 7) | (data[1] & 0x7F);
+      if (!state.touched[ch]) {
+        renderFader(ch, val14);
+      }
+      addLog('rx', `Fader ${ch + 1} = ${val14} (${Math.round((val14 / 16383) * 100)}%)`, data);
+      return;
+    }
+
+    // Control Change (0xB0): V-Pot LED Rings and 2-digit Assignment Display
+    if (status === 0xB0 && ch === 0 && data.length >= 3) {
+      const cc = data[1] & 0x7F;
+      const val = data[2] & 0x7F;
+      if (cc >= 0x30 && cc < 0x30 + STRIP_COUNT) {
+        const strip = cc - 0x30;
+        renderVPotRing(strip, val);
+        return;
+      }
+      if (cc === 0x4B) {
+        state.assignLeft = decodeSevenSegment(val);
+        ui.assignDisplay.textContent = `${state.assignLeft}${state.assignRight}`;
+        return;
+      }
+      if (cc === 0x4A) {
+        state.assignRight = decodeSevenSegment(val);
+        ui.assignDisplay.textContent = `${state.assignLeft}${state.assignRight}`;
+        return;
+      }
+      return;
+    }
+
+    // Note On (0x90): LEDs
+    if (status === 0x90 && ch === 0 && data.length >= 3) {
+      const note = data[1] & 0x7F;
+      const on = (data[2] & 0x7F) > 0;
+      if (note >= 0x10 && note < 0x10 + STRIP_COUNT) {
+        setButtonLed(ui.strips[note - 0x10].btnMute, 'lit-green', on);
+      } else if (note >= 0x18 && note < 0x18 + STRIP_COUNT) {
+        setButtonLed(ui.strips[note - 0x18].btnSel, 'lit-amber', on);
+      } else if (note === 0x28) {
+        setButtonLed(ui.btnPrevDev, 'lit-cyan', on);
+      } else if (note === 0x29) {
+        setButtonLed(ui.btnNextDev, 'lit-cyan', on);
+      } else if (note === 0x2B) {
+        setButtonLed(ui.btnDevMode, 'lit-amber', on);
+      } else if (note === 0x2E) {
+        setButtonLed(ui.btnBankLeft, 'lit-cyan', on);
+      } else if (note === 0x2F) {
+        setButtonLed(ui.btnBankRight, 'lit-cyan', on);
+      }
+    }
+  }
+
+  /**
+   * Sends a relative V-Pot encoder delta CC message for a strip.
+   * @param {number} strip Strip index (0..7).
+   * @param {number} steps Signed step count (+CW, -CCW).
+   * @return {void}
+   */
+  function sendVPotDelta(strip, steps) {
+    if (steps === 0) return;
+    const mag = Math.min(63, Math.max(1, Math.abs(Math.round(steps))));
+    const val = steps > 0 ? mag : (0x40 | mag);
+    sendMidi([0xB0, 0x10 + strip, val], `V-Pot ${strip + 1} ${steps > 0 ? '+' : '-'}${mag}`);
+  }
+
+  /**
+   * Creates the SVG 11-LED ring for a channel strip's V-Pot encoder.
+   * @return {{svg: SVGSVGElement, leds: SVGCircleElement[]}} SVG element and LED node array.
+   */
+  function createRingSvg() {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 64 64');
+    svg.classList.add('vpot-svg');
+    const leds = [];
+    for (let i = 0; i < 11; i++) {
+      // Sweep from -135 deg to +135 deg (top = 0 deg)
+      const deg = -135 + (i * 270) / 10;
+      const rad = (deg - 90) * (Math.PI / 180);
+      const cx = 32 + Math.cos(rad) * 25;
+      const cy = 32 + Math.sin(rad) * 25;
+      const dot = document.createElementNS(ns, 'circle');
+      dot.setAttribute('cx', cx.toFixed(1));
+      dot.setAttribute('cy', cy.toFixed(1));
+      dot.setAttribute('r', '2.5');
+      dot.setAttribute('fill', '#2a3342');
+      svg.appendChild(dot);
+      leds.push(dot);
+    }
+    return { svg, leds };
+  }
+
+  /**
+   * Builds all 8 interactive MCU channel strips in the DOM.
+   * @return {void}
+   */
+  function buildStrips() {
+    for (let i = 0; i < STRIP_COUNT; i++) {
+      const stripEl = document.createElement('div');
+      stripEl.className = 'strip';
+
+      const header = document.createElement('div');
+      header.className = 'strip-num';
+      header.innerHTML = `<span>CH ${i + 1}</span>`;
+      const touchDot = document.createElement('span');
+      touchDot.className = 'touch-dot';
+      touchDot.title = 'Fader Touch (Note 0x68+ch)';
+      header.appendChild(touchDot);
+
+      const lcd = document.createElement('div');
+      lcd.className = 'lcd';
+      const lcdRow1 = document.createElement('div');
+      lcdRow1.className = 'lcd-row1';
+      lcdRow1.textContent = '       ';
+      const lcdRow2 = document.createElement('div');
+      lcdRow2.className = 'lcd-row2';
+      lcdRow2.textContent = '       ';
+      lcd.appendChild(lcdRow1);
+      lcd.appendChild(lcdRow2);
+
+      // V-Pot encoder
+      const vpotWrap = document.createElement('div');
+      vpotWrap.className = 'vpot-wrap';
+      vpotWrap.title = 'Drag up/down or scroll to turn V-Pot; click to press';
+      const ring = createRingSvg();
+      const cap = document.createElement('div');
+      cap.className = 'vpot-cap';
+      cap.textContent = `V${i + 1}`;
+      vpotWrap.appendChild(ring.svg);
+      vpotWrap.appendChild(cap);
+
+      let draggingEnc = false;
+      let encStartY = 0;
+      let encMoved = false;
+      vpotWrap.addEventListener('pointerdown', (e) => {
+        draggingEnc = true;
+        encMoved = false;
+        encStartY = e.clientY;
+        vpotWrap.setPointerCapture(e.pointerId);
+      });
+      vpotWrap.addEventListener('pointermove', (e) => {
+        if (!draggingEnc) return;
+        const dy = encStartY - e.clientY;
+        if (Math.abs(dy) >= 6) {
+          const steps = Math.trunc(dy / 6);
+          encStartY -= steps * 6;
+          encMoved = true;
+          sendVPotDelta(i, steps);
+        }
+      });
+      vpotWrap.addEventListener('pointerup', (e) => {
+        if (!draggingEnc) return;
+        draggingEnc = false;
+        vpotWrap.releasePointerCapture(e.pointerId);
+        if (!encMoved) {
+          sendButtonClick(0x20 + i, `V-Pot ${i + 1} Push`);
+        }
+      });
+      vpotWrap.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        sendVPotDelta(i, e.deltaY < 0 ? 1 : -1);
+      }, { passive: false });
+
+      // Mute & Select buttons
+      const btns = document.createElement('div');
+      btns.className = 'strip-btns';
+      const btnMute = document.createElement('button');
+      btnMute.className = 'hw-btn';
+      btnMute.innerHTML = '<span class="led"></span>M';
+      btnMute.title = `Mute / Trigger / Toggle (Note 0x${(0x10 + i).toString(16)}; hold for momentary buttons)`;
+      let muteHeld = false;
+      btnMute.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        muteHeld = true;
+        btnMute.setPointerCapture(e.pointerId);
+        sendMidi([0x90, 0x10 + i, 0x7F], `Strip ${i + 1} Mute DOWN`);
+      });
+      const releaseMute = (e) => {
+        if (!muteHeld) return;
+        muteHeld = false;
+        if (btnMute.hasPointerCapture(e.pointerId)) {
+          btnMute.releasePointerCapture(e.pointerId);
+        }
+        sendMidi([0x90, 0x10 + i, 0x00], `Strip ${i + 1} Mute UP`);
+      };
+      btnMute.addEventListener('pointerup', releaseMute);
+      btnMute.addEventListener('pointercancel', releaseMute);
+
+      const btnSel = document.createElement('button');
+      btnSel.className = 'hw-btn';
+      btnSel.innerHTML = '<span class="led"></span>SEL';
+      btnSel.title = `Select (Note 0x${(0x18 + i).toString(16)})`;
+      btnSel.addEventListener('click', () => sendButtonClick(0x18 + i, `Strip ${i + 1} Select`));
+      btns.appendChild(btnMute);
+      btns.appendChild(btnSel);
+
+      // Motorized Fader
+      const faderTrack = document.createElement('div');
+      faderTrack.className = 'fader-track';
+      const faderSlot = document.createElement('div');
+      faderSlot.className = 'fader-slot';
+      const faderCap = document.createElement('div');
+      faderCap.className = 'fader-cap';
+      faderTrack.appendChild(faderSlot);
+      faderTrack.appendChild(faderCap);
+
+      const faderVal = document.createElement('div');
+      faderVal.className = 'fader-val';
+      faderVal.textContent = '0%';
+
+      /**
+       * Converts a pointer Y coordinate inside the fader track into a 14-bit Pitch Bend transmission.
+       * @param {PointerEvent} e Pointer event over the fader track.
+       * @return {void}
+       */
+      const updateFaderFromPointer = (e) => {
+        const rect = faderTrack.getBoundingClientRect();
+        const pad = 12;
+        const norm = 1 - Math.max(0, Math.min(1, (e.clientY - rect.top - pad) / (rect.height - 2 * pad)));
+        const val14 = Math.round(norm * 16383);
+        renderFader(i, val14);
+        const lsb = val14 & 0x7F;
+        const msb = (val14 >> 7) & 0x7F;
+        sendMidi([0xE0 | i, lsb, msb], `Fader ${i + 1} = ${Math.round(norm * 100)}%`);
+      };
+
+      faderTrack.addEventListener('pointerdown', (e) => {
+        state.touched[i] = true;
+        touchDot.classList.add('active');
+        faderTrack.setPointerCapture(e.pointerId);
+        sendMidi([0x90, 0x68 + i, 0x7F], `Fader ${i + 1} Touch ON`);
+        updateFaderFromPointer(e);
+      });
+      faderTrack.addEventListener('pointermove', (e) => {
+        if (!state.touched[i]) return;
+        updateFaderFromPointer(e);
+      });
+      const releaseFader = (e) => {
+        if (!state.touched[i]) return;
+        state.touched[i] = false;
+        touchDot.classList.remove('active');
+        if (faderTrack.hasPointerCapture(e.pointerId)) {
+          faderTrack.releasePointerCapture(e.pointerId);
+        }
+        sendMidi([0x90, 0x68 + i, 0x00], `Fader ${i + 1} Touch OFF`);
+      };
+      faderTrack.addEventListener('pointerup', releaseFader);
+      faderTrack.addEventListener('pointercancel', releaseFader);
+
+      stripEl.appendChild(header);
+      stripEl.appendChild(lcd);
+      stripEl.appendChild(vpotWrap);
+      stripEl.appendChild(btns);
+      stripEl.appendChild(faderTrack);
+      stripEl.appendChild(faderVal);
+      ui.stripsContainer.appendChild(stripEl);
+
+      ui.strips.push({
+        lcd, lcdRow1, lcdRow2,
+        ringLeds: ring.leds,
+        btnMute, btnSel,
+        faderCap, faderVal, touchDot
+      });
+      renderFader(i, 0);
+    }
+  }
+
+  /**
+   * Populates the MIDI input and output port dropdowns from WebMIDI access.
+   * @return {void}
+   */
+  function refreshMidiPorts() {
+    if (!state.midiAccess) return;
+
+    const prevInId = ui.midiIn.value;
+    const prevOutId = ui.midiOut.value;
+
+    ui.midiIn.innerHTML = '<option value="">(Select MIDI IN)</option>';
+    for (const input of state.midiAccess.inputs.values()) {
+      const opt = document.createElement('option');
+      opt.value = input.id;
+      opt.textContent = input.name;
+      ui.midiIn.appendChild(opt);
+    }
+
+    ui.midiOut.innerHTML = '<option value="">(Select MIDI OUT)</option>';
+    for (const output of state.midiAccess.outputs.values()) {
+      const opt = document.createElement('option');
+      opt.value = output.id;
+      opt.textContent = output.name;
+      ui.midiOut.appendChild(opt);
+    }
+
+    if (prevInId && [...state.midiAccess.inputs.keys()].includes(prevInId)) {
+      ui.midiIn.value = prevInId;
+    }
+    if (prevOutId && [...state.midiAccess.outputs.keys()].includes(prevOutId)) {
+      ui.midiOut.value = prevOutId;
+    }
+    bindSelectedPorts();
+  }
+
+  /**
+   * Binds the active WebMIDI input listener and output handle to the dropdown selections.
+   * @return {void}
+   */
+  function bindSelectedPorts() {
+    if (!state.midiAccess) return;
+    if (state.selectedIn) {
+      state.selectedIn.onmidimessage = null;
+    }
+    state.selectedIn = state.midiAccess.inputs.get(ui.midiIn.value) || null;
+    state.selectedOut = state.midiAccess.outputs.get(ui.midiOut.value) || null;
+    if (state.selectedIn) {
+      state.selectedIn.onmidimessage = handleIncomingMidi;
+      addLog('sys', `Listening on MIDI IN: ${state.selectedIn.name}`);
+    }
+    if (state.selectedOut) {
+      addLog('sys', `Connected MIDI OUT: ${state.selectedOut.name}`);
+    }
+    if (state.selectedIn && state.selectedOut &&
+        state.selectedIn.name === state.selectedOut.name &&
+        state.selectedIn.name.toLowerCase().includes('iac')) {
+      setBanner(
+        'Loopback warning: <b>From Rack (IN)</b> and <b>To Rack (OUT)</b> are both set to <code>' +
+        state.selectedIn.name +
+        '</code>. Use two separate IAC buses (e.g. Bus 1 and Bus 2) crossed between Rack and Simulator.'
+      );
+    } else if (state.midiAccess) {
+      setBanner('');
+    }
+  }
+
+  /**
+   * Initializes WebMIDI with SysEx permission and wires all UI controls.
+   * @return {Promise<void>} Resolves once MIDI access is initialized or error banner is shown.
+   */
+  async function init() {
+    buildStrips();
+
+    ui.midiIn.addEventListener('change', bindSelectedPorts);
+    ui.midiOut.addEventListener('change', bindSelectedPorts);
+
+    ui.btnPrevDev.addEventListener('click', () => sendButtonClick(0x28, 'Prev Device'));
+    ui.btnNextDev.addEventListener('click', () => sendButtonClick(0x29, 'Next Device'));
+    ui.btnDevMode.addEventListener('click', () => sendButtonClick(0x2B, 'Device Select Mode'));
+    ui.btnBankLeft.addEventListener('click', () => sendButtonClick(0x2E, 'Bank Left'));
+    ui.btnBankRight.addEventListener('click', () => sendButtonClick(0x2F, 'Bank Right'));
+    ui.btnChLeft.addEventListener('click', () => sendButtonClick(0x30, 'Channel Left'));
+    ui.btnChRight.addEventListener('click', () => sendButtonClick(0x31, 'Channel Right'));
+
+    ui.btnShift.addEventListener('click', () => {
+      state.shiftLatched = !state.shiftLatched;
+      setButtonLed(ui.btnShift, 'lit-amber', state.shiftLatched);
+      sendMidi([0x90, 0x46, state.shiftLatched ? 0x7F : 0x00], `Shift ${state.shiftLatched ? 'ON' : 'OFF'}`);
+    });
+
+    ui.btnSync.addEventListener('click', () => {
+      const modelId = parseInt(ui.modelId.value, 10) & 0x7F;
+      sendMidi([0xF0, 0x00, 0x00, 0x66, modelId, 0x00, 0xF7], 'MCU Device Query (SysEx 0x00)');
+      sendButtonClick(0x33, 'Global View Sync');
+    });
+
+    ui.btnPauseLog.addEventListener('click', () => {
+      state.logPaused = !state.logPaused;
+      ui.btnPauseLog.textContent = state.logPaused ? 'Resume' : 'Pause';
+    });
+    ui.btnClearLog.addEventListener('click', () => {
+      ui.logBody.innerHTML = '';
+    });
+
+    if (!navigator.requestMIDIAccess) {
+      setBanner('WebMIDI is not available in this browser. Open this file in <b>Google Chrome</b> or Edge.');
+      return;
+    }
+
+    try {
+      state.midiAccess = await navigator.requestMIDIAccess({ sysex: true });
+      setBanner('');
+      refreshMidiPorts();
+      state.midiAccess.onstatechange = refreshMidiPorts;
+      addLog('sys', 'WebMIDI initialized with SysEx enabled. Select your IAC Driver ports above, then click Sync / Query.');
+    } catch (err) {
+      setBanner(
+        `WebMIDI SysEx permission was blocked (${err.message}). ` +
+        `If opened via <code>file://</code>, serve locally instead: ` +
+        `<code>python3 -m http.server 8765</code> in <code>tools/</code> and open ` +
+        `<code>http://localhost:8765/mcu_simulator.html</code> in Chrome.`
+      );
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
