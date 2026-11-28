@@ -12,7 +12,7 @@ A 16 HP **VCV Rack 2** plugin (`MCU Bridge` by `.:nauta:.`) that bidirectionally
 - **16 HP high-contrast Light & Dark panel:**
   - Switchable **Follow Rack / Dark / Light** panel themes (`McuBridge.svg` and `McuBridgeLight.svg`).
   - Clickable **`● MIDI`** status pill in the header.
-  - **Device bar:** `<`, associated-device dropdown (with **Add Module from Patch -> All Modules**, **Reorder Devices**, **Sort by Rack Position**, and **Focus Active Module in Rack**), `>`, `+` click-to-pick any module in the rack, and `×` remove.
+  - **Device bar:** `<`, associated-device dropdown (with **Add Multiple Devices**, **Add Module from Patch -> All Modules**, **Reorder Devices**, **Sort by Rack Position**, and **Focus Active Module in Rack**), `>`, `+` single-pick / **`Shift` + `+`** multi-add picker, and `×` remove.
   - **Page bar:** `<`, `Page X / Y (Np)`, `>`.
   - **Live parameter list:** Vertical bottom-up value meter bar on the left of every row (highlighted bright cyan for the 8 parameters on the active hardware page), `●`/`○` visibility toggle, `1.1` page.strip badge, `▲`/`▼` reorder buttons, and one-click red `×` removal on spacer rows.
   - **Left-click any parameter or spacer row** to live-edit its custom name, override button behavior (`Auto` / `Momentary` / `Toggle`), or insert/label/remove spacers.
@@ -41,4 +41,4 @@ make RACK_DIR=../Rack-SDK dist
 make RACK_DIR=../Rack-SDK install
 ```
 
-See [PROTOCOL.md](PROTOCOL.md) for the complete MCU MIDI and SysEx specification.
+See [MANUAL.md](MANUAL.md) for full user documentation and [PROTOCOL.md](PROTOCOL.md) for the complete MCU MIDI and SysEx specification.

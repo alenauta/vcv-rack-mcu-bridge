@@ -126,6 +126,12 @@ enum class FocusMode : int {
 	AlwaysCenter = 2  // Always smoothly center newly selected module
 };
 
+enum class PickMode : int {
+	None = 0,
+	Single = 1,  // Normal click on '+': add one module and exit pick mode
+	Multi = 2    // Shift+click on '+' or context menu: click multiple modules to add them
+};
+
 struct AssociatedDevice {
 	int64_t moduleId = -1;
 	bool autoAdjacent = false;
@@ -152,6 +158,14 @@ struct McuBridge : engine::Module {
 	bool deviceSelectMode = false;
 	int deviceSelectPage = 0;
 	int selectedStrip = -1;
+	PickMode pickMode = PickMode::None;
+
+	bool isPicking() const {
+		return pickMode != PickMode::None;
+	}
+	bool isMultiPicking() const {
+		return pickMode == PickMode::Multi;
+	}
 
 	// Monotonic counter + timestamp bumped on device switches (drives highlight pulse & viewport focus)
 	uint64_t deviceSwitchSeq = 0;
@@ -275,6 +289,7 @@ struct McuBridge : engine::Module {
 		deviceSelectMode = false;
 		deviceSelectPage = 0;
 		selectedStrip = -1;
+		pickMode = PickMode::None;
 		refreshParamHandles();
 		if (protocol)
 			protocol->forceFullSync();
@@ -365,7 +380,7 @@ struct McuBridge : engine::Module {
 		}
 	}
 
-	bool addOrSelectModule(int64_t moduleId, bool autoAdjacent = false, bool selectIfAdded = true) {
+	bool addOrSelectModule(int64_t moduleId, bool autoAdjacent = false, bool selectIfAdded = true, bool suppressFocus = false) {
 		if (!APP || !APP->engine || moduleId < 0 || moduleId == this->id)
 			return false;
 
@@ -378,12 +393,14 @@ struct McuBridge : engine::Module {
 			if (!autoAdjacent) {
 				// Manually picking an auto-detected module pins it permanently
 				devices[static_cast<size_t>(existing)].autoAdjacent = false;
-				activeDeviceIdx = existing;
-				deviceSelectMode = false;
-				refreshParamHandles();
-				if (protocol) protocol->forceFullSync();
-				triggerDeviceBanner();
-				notifyDeviceSwitched();
+				if (!suppressFocus) {
+					activeDeviceIdx = existing;
+					deviceSelectMode = false;
+					refreshParamHandles();
+					if (protocol) protocol->forceFullSync();
+					triggerDeviceBanner();
+					notifyDeviceSwitched();
+				}
 				immediateFlushNeeded = true;
 				++uiVersion;
 			}
@@ -423,7 +440,9 @@ struct McuBridge : engine::Module {
 		if (protocol) protocol->forceFullSync();
 		if (switched) {
 			triggerDeviceBanner();
-			notifyDeviceSwitched();
+			if (!suppressFocus) {
+				notifyDeviceSwitched();
+			}
 		}
 		immediateFlushNeeded = true;
 		++uiVersion;
@@ -456,6 +475,7 @@ struct McuBridge : engine::Module {
 		deviceSelectMode = false;
 		deviceSelectPage = 0;
 		selectedStrip = -1;
+		pickMode = PickMode::None;
 		clearParamHandles();
 		if (protocol) protocol->forceFullSync();
 		immediateFlushNeeded = true;
@@ -1307,9 +1327,7 @@ struct McuBridge : engine::Module {
 		if (json_t* autoSaveJ = json_object_get(rootJ, "autoSaveProfiles")) {
 			autoSaveProfiles = json_boolean_value(autoSaveJ);
 		}
-		if (json_t* bannerJ = json_object_get(rootJ, "showDeviceBannerOnSelect")) {
-			showDeviceBannerOnSelect = json_boolean_value(bannerJ);
-		}
+		showDeviceBannerOnSelect = true;
 		if (json_t* indJ = json_object_get(rootJ, "showParamIndicators")) {
 			showParamIndicators = json_boolean_value(indJ);
 		}
@@ -1634,65 +1652,31 @@ struct FlatButton : widget::OpaqueWidget {
 };
 
 struct ModulePickButton : FlatButton {
-	bool picking = false;
-
 	ModulePickButton() {
 		label = "+";
 		fontSize = 14.f;
 		style = ButtonStyle::Pick;
-		isActiveFn = [this]() { return picking; };
-		dynamicLabelFn = [this]() { return picking ? "?" : "+"; };
+		isActiveFn = [this]() { return module && module->isPicking(); };
+		dynamicLabelFn = [this]() -> std::string {
+			if (!module) return "+";
+			if (module->pickMode == PickMode::Multi) return "++";
+			if (module->pickMode == PickMode::Single) return "?";
+			return "+";
+		};
 	}
 
 	void onButton(const ButtonEvent& e) override {
 		if (e.action == GLFW_PRESS && e.button == GLFW_MOUSE_BUTTON_LEFT) {
 			if (!module)
 				return;
-			if (picking) {
-				picking = false;
-				APP->event->setSelectedWidget(nullptr);
+			if (module->isPicking()) {
+				module->pickMode = PickMode::None;
+			} else if ((e.mods & RACK_MOD_SHIFT) != 0) {
+				module->pickMode = PickMode::Multi;
 			} else {
-				picking = true;
-				APP->event->setSelectedWidget(this);
+				module->pickMode = PickMode::Single;
 			}
 			e.consume(this);
-		}
-	}
-
-	void onSelectKey(const SelectKeyEvent& e) override {
-		if (e.action == GLFW_PRESS && e.key == GLFW_KEY_ESCAPE) {
-			picking = false;
-			APP->event->setSelectedWidget(nullptr);
-			e.consume(this);
-		}
-	}
-
-	void onDeselect(const DeselectEvent& e) override {
-		if (!picking || !module)
-			return;
-		picking = false;
-
-		if (!APP || !APP->scene || !APP->scene->rack)
-			return;
-
-		widget::Widget* hoveredWidget = APP->event->getHoveredWidget();
-		app::ModuleWidget* mw = dynamic_cast<app::ModuleWidget*>(hoveredWidget);
-		if (!mw && hoveredWidget) {
-			mw = hoveredWidget->getAncestorOfType<app::ModuleWidget>();
-		}
-
-		if (!mw) {
-			math::Vec rackMouse = APP->scene->rack->getMousePos();
-			for (app::ModuleWidget* candidate : APP->scene->rack->getModules()) {
-				if (candidate && candidate->box.contains(rackMouse)) {
-					mw = candidate;
-					break;
-				}
-			}
-		}
-
-		if (mw && mw->module && mw->module->id != module->id) {
-			module->addOrSelectModule(mw->module->id, /*autoAdjacent=*/false, /*selectIfAdded=*/true);
 		}
 	}
 };
@@ -1728,8 +1712,8 @@ struct MidiStatusPill : widget::OpaqueWidget {
 
 	void draw(const DrawArgs& args) override {
 		ThemePalette pal = getThemePalette(module);
-		bool hasIn = module && module->midiInput.getDevice();
-		bool hasOut = module && module->midiOutput.getDevice();
+		bool hasIn = module ? (module->midiInput.getDevice() != nullptr) : true;
+		bool hasOut = module ? (module->midiOutput.getDevice() != nullptr) : true;
 
 		NVGcolor dotCol = (hasIn && hasOut)
 			? nvgRGB(0x22, 0xc5, 0x5e)
@@ -1764,31 +1748,37 @@ struct PageStatusWidget : widget::OpaqueWidget {
 		ThemePalette pal = getThemePalette(module);
 		nvgBeginPath(args.vg);
 		nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 3.f);
+		bool pickActive = module && module->isPicking();
 		bool devMode = module && module->deviceSelectMode;
-		nvgFillColor(args.vg, devMode ? pal.pageDevBg : pal.pageBg);
+		bool highlightBanner = pickActive || devMode;
+		nvgFillColor(args.vg, highlightBanner ? pal.pageDevBg : pal.pageBg);
 		nvgFill(args.vg);
-		nvgStrokeColor(args.vg, devMode ? pal.pageDevBorder : pal.pageBorder);
+		nvgStrokeColor(args.vg, highlightBanner ? pal.pageDevBorder : pal.pageBorder);
 		nvgStrokeWidth(args.vg, 0.9f);
 		nvgStroke(args.vg);
 
-		std::string text = "Page 1 / 1";
+		std::string text = "Page 1 / 2   (9p)";
 		if (module) {
 			const SurfaceState& st = module->lastSurfaceState;
-			if (st.deviceSelectMode) {
+			if (module->pickMode == PickMode::Multi) {
+				text = "MULTI-ADD (" + std::to_string(module->devices.size()) + ")  Esc/RMB";
+			} else if (module->pickMode == PickMode::Single) {
+				text = "CLICK MODULE TO ADD";
+			} else if (st.deviceSelectMode) {
 				text = "DEVICE SELECT  " + std::to_string(st.pageIndex + 1) + "/" + std::to_string(st.totalPages);
 			} else if (const AssociatedDevice* dev = module->getActiveDevice()) {
 				size_t visCount = dev->profile.getVisibleSlotIndices().size();
 				text = "Page " + std::to_string(st.pageIndex + 1) + " / " + std::to_string(st.totalPages) +
 					"   (" + std::to_string(visCount) + "p)";
 			} else {
-				text = "Click + to add module";
+				text = "+ Add  (Shift++ Multi)";
 			}
 		}
 
-		nvgFontSize(args.vg, 11.5f);
+		nvgFontSize(args.vg, pickActive ? 10.5f : 11.5f);
 		nvgFontFaceId(args.vg, APP->window->uiFont->handle);
 		nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-		nvgFillColor(args.vg, devMode ? pal.pageDevText : pal.pageText);
+		nvgFillColor(args.vg, highlightBanner ? pal.pageDevText : pal.pageText);
 		nvgSave(args.vg);
 		nvgIntersectScissor(args.vg, 4.f, 0.f, box.size.x - 8.f, box.size.y);
 		nvgText(args.vg, box.size.x * 0.5f, box.size.y * 0.5f + 0.5f, text.c_str(), nullptr);
@@ -1855,6 +1845,8 @@ struct ParamRowWidget : widget::OpaqueWidget {
 	bool isSpacer = false;
 	bool visible = true;
 	bool rowHovered = false;
+	float previewNormValue = 0.f;
+	bool previewOnActivePage = false;
 
 	ParamRowWidget(McuBridge* mod, size_t idx, int visIdx, const ParamSlot& slot, const std::string& liveName)
 		: module(mod), slotIndex(idx), visibleOrderIndex(visIdx),
@@ -2072,7 +2064,7 @@ struct ParamRowWidget : widget::OpaqueWidget {
 		ThemePalette pal = getThemePalette(module);
 		NVGcontext* vg = args.vg;
 
-		bool onActivePage = false;
+		bool onActivePage = previewOnActivePage;
 		if (module && visibleOrderIndex >= 0 && !module->deviceSelectMode) {
 			if (const AssociatedDevice* dev = module->getActiveDevice()) {
 				onActivePage = (visibleOrderIndex >= dev->slotOffset) &&
@@ -2102,7 +2094,7 @@ struct ParamRowWidget : widget::OpaqueWidget {
 
 		// Vertical parameter-value meter bar on the left edge (bright cyan for active hardware page)
 		if (!isSpacer) {
-			float normVal = 0.f;
+			float normVal = module ? 0.f : previewNormValue;
 			if (module && paramId >= 0 && APP && APP->engine) {
 				if (const AssociatedDevice* dev = module->getActiveDevice()) {
 					if (engine::Module* target = APP->engine->getModule(dev->moduleId)) {
@@ -2192,10 +2184,51 @@ struct ParamListScrollWidget : ui::ScrollWidget {
 	McuBridge* module = nullptr;
 	uint64_t builtVersion = 0;
 
+	void populateBrowserPreview() {
+		container->clearChildren();
+		struct DemoRow {
+			const char* name;
+			const char* custom;
+			bool visible;
+			bool isSpacer;
+			float val;
+		};
+		static const DemoRow kDemo[] = {
+			{"Engine", "", true, false, 0.65f},
+			{"Frequency", "Freq", true, false, 0.52f},
+			{"Harmonics", "", true, false, 0.78f},
+			{"Timbre", "", true, false, 0.44f},
+			{"Morph", "", true, false, 0.60f},
+			{"Spacer", "Mod", true, true, 0.0f},
+			{"FM Amount", "FM Amt", true, false, 0.30f},
+			{"Level", "", true, false, 0.85f},
+			{"Timbre CV", "", false, false, 0.25f},
+			{"Trigger", "", true, false, 0.0f},
+		};
+		float y = 0.f;
+		int visCounter = 0;
+		for (size_t i = 0; i < sizeof(kDemo) / sizeof(kDemo[0]); ++i) {
+			ParamSlot slot;
+			slot.paramId = kDemo[i].isSpacer ? -1 : static_cast<int>(i);
+			slot.visible = kDemo[i].visible;
+			slot.isSpacer = kDemo[i].isSpacer;
+			slot.customLabel = kDemo[i].custom;
+			int visIdx = slot.visible ? visCounter++ : -1;
+			ParamRowWidget* row = new ParamRowWidget(nullptr, i, visIdx, slot, kDemo[i].name);
+			row->previewNormValue = kDemo[i].val;
+			row->previewOnActivePage = (visIdx >= 0 && visIdx < kStripCount);
+			row->box.pos = math::Vec(0.f, y);
+			container->addChild(row);
+			y += row->box.size.y;
+		}
+	}
+
 	void rebuild() {
 		container->clearChildren();
-		if (!module)
+		if (!module) {
+			populateBrowserPreview();
 			return;
+		}
 		builtVersion = module->uiVersion;
 
 		AssociatedDevice* dev = module->getActiveDevice();
@@ -2321,9 +2354,220 @@ struct TargetHighlightOverlay : widget::TransparentWidget {
 	}
 };
 
+/**
+ * Full-rack interactive overlay active only while PickMode::Single or PickMode::Multi is on.
+ * Intercepts left-clicks across the rack so clicking modules adds them cleanly without
+ * accidentally dragging modules or tweaking knobs, while letting scroll/zoom and middle-click pan through.
+ * Right-click, Escape, Enter, or clicking MCU Bridge itself exits pick mode cleanly.
+ */
+struct RackPickOverlay : widget::Widget {
+	McuBridge* module = nullptr;
+	RackPickOverlay** ownerSlot = nullptr;
+	math::Vec hoverRackPos = math::Vec(-10000.f, -10000.f);
+	bool hasHoverPos = false;
+
+	~RackPickOverlay() override {
+		if (ownerSlot && *ownerSlot == this) {
+			*ownerSlot = nullptr;
+		}
+	}
+
+	app::ModuleWidget* findModuleAt(math::Vec rackPos) const {
+		if (!APP || !APP->scene || !APP->scene->rack)
+			return nullptr;
+		for (app::ModuleWidget* candidate : APP->scene->rack->getModules()) {
+			if (candidate && candidate->box.contains(rackPos)) {
+				return candidate;
+			}
+		}
+		return nullptr;
+	}
+
+	void onHover(const HoverEvent& e) override {
+		if (!visible || !module || !module->isPicking())
+			return;
+		hoverRackPos = e.pos;
+		hasHoverPos = true;
+		e.consume(this);
+	}
+
+	void onLeave(const LeaveEvent& e) override {
+		hasHoverPos = false;
+	}
+
+	void onHoverKey(const HoverKeyEvent& e) override {
+		if (!visible || !module || !module->isPicking())
+			return;
+		if (e.action == GLFW_PRESS &&
+			(e.key == GLFW_KEY_ESCAPE || e.key == GLFW_KEY_ENTER || e.key == GLFW_KEY_KP_ENTER)) {
+			module->pickMode = PickMode::None;
+			e.consume(this);
+		}
+	}
+
+	void onButton(const ButtonEvent& e) override {
+		if (!visible || !module || !module->isPicking())
+			return;
+
+		// Let middle-click rack panning pass straight through
+		if (e.button == GLFW_MOUSE_BUTTON_MIDDLE)
+			return;
+
+		// Right-click anywhere exits pick mode cleanly
+		if (e.button == GLFW_MOUSE_BUTTON_RIGHT) {
+			if (e.action == GLFW_PRESS) {
+				module->pickMode = PickMode::None;
+			}
+			e.consume(this);
+			return;
+		}
+
+		if (e.button == GLFW_MOUSE_BUTTON_LEFT) {
+			e.consume(this);
+			if (e.action != GLFW_PRESS)
+				return;
+
+			hoverRackPos = e.pos;
+			hasHoverPos = true;
+
+			app::ModuleWidget* mw = findModuleAt(e.pos);
+			if (!mw || !mw->module) {
+				// In Single mode clicking empty rack cancels; in Multi mode ignore misclicks
+				if (module->pickMode == PickMode::Single) {
+					module->pickMode = PickMode::None;
+				}
+				return;
+			}
+
+			// Clicking MCU Bridge itself (including its '+' button) exits pick mode
+			if (mw->module->id == module->id) {
+				module->pickMode = PickMode::None;
+				return;
+			}
+
+			// Ignore blank panels / modules without parameters
+			if (mw->module->paramQuantities.empty()) {
+				return;
+			}
+
+			if (module->pickMode == PickMode::Single) {
+				module->addOrSelectModule(mw->module->id, /*autoAdjacent=*/false, /*selectIfAdded=*/true, /*suppressFocus=*/false);
+				module->pickMode = PickMode::None;
+			} else {
+				// Multi-Add mode: add module without panning the rack viewport, and stay in Multi mode
+				bool selectFirst = (module->activeDeviceIdx < 0);
+				module->addOrSelectModule(mw->module->id, /*autoAdjacent=*/false, /*selectIfAdded=*/selectFirst, /*suppressFocus=*/true);
+			}
+		}
+	}
+
+	void drawBadge(NVGcontext* vg, float x, float y, const std::string& text, NVGcolor bg, NVGcolor fg) const {
+		if (!APP || !APP->window || !APP->window->uiFont)
+			return;
+		nvgFontFaceId(vg, APP->window->uiFont->handle);
+		nvgFontSize(vg, 10.5f);
+		nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+		float bounds[4] = {};
+		nvgTextBounds(vg, 0.f, 0.f, text.c_str(), nullptr, bounds);
+		float padX = 5.f;
+		float w = (bounds[2] - bounds[0]) + padX * 2.f;
+		float h = 16.f;
+
+		nvgBeginPath(vg);
+		nvgRoundedRect(vg, x, y, w, h, 3.f);
+		nvgFillColor(vg, bg);
+		nvgFill(vg);
+
+		nvgFillColor(vg, fg);
+		nvgText(vg, x + padX, y + h * 0.5f + 0.5f, text.c_str(), nullptr);
+	}
+
+	void drawLayer(const DrawArgs& args, int layer) override {
+		if (layer != 1 || !visible || !module || !module->isPicking())
+			return;
+		if (!APP || !APP->scene || !APP->scene->rack)
+			return;
+
+		NVGcontext* vg = args.vg;
+		nvgSave(vg);
+
+		// 1. Highlight all already-associated modules with emerald outlines + #N index badges
+		for (size_t i = 0; i < module->devices.size(); ++i) {
+			app::ModuleWidget* mw = APP->scene->rack->getModule(module->devices[i].moduleId);
+			if (!mw)
+				continue;
+			const math::Rect& r = mw->box;
+			nvgBeginPath(vg);
+			nvgRoundedRect(vg, r.pos.x + 1.f, r.pos.y + 1.f, r.size.x - 2.f, r.size.y - 2.f, 3.f);
+			nvgFillColor(vg, nvgRGBA(0x10, 0xb9, 0x81, 24));
+			nvgFill(vg);
+			nvgStrokeColor(vg, nvgRGBA(0x10, 0xb9, 0x81, 210));
+			nvgStrokeWidth(vg, 2.f);
+			nvgStroke(vg);
+
+			drawBadge(vg, r.pos.x + 4.f, r.pos.y + 4.f,
+				"#" + std::to_string(i + 1),
+				nvgRGBA(0x05, 0x96, 0x69, 235), nvgRGB(0xff, 0xff, 0xff));
+		}
+
+		// 2. Highlight currently hovered module under the cursor
+		if (hasHoverPos) {
+			if (app::ModuleWidget* hovered = findModuleAt(hoverRackPos)) {
+				if (hovered->module) {
+					const math::Rect& r = hovered->box;
+					if (hovered->module->id == module->id) {
+						nvgBeginPath(vg);
+						nvgRoundedRect(vg, r.pos.x + 1.f, r.pos.y + 1.f, r.size.x - 2.f, r.size.y - 2.f, 3.f);
+						nvgStrokeColor(vg, nvgRGBA(0xf5, 0x9e, 0x0b, 220));
+						nvgStrokeWidth(vg, 2.2f);
+						nvgStroke(vg);
+						drawBadge(vg, r.pos.x + 4.f, r.pos.y + 4.f,
+							"Done", nvgRGBA(0xd9, 0x77, 0x06, 235), nvgRGB(0xff, 0xff, 0xff));
+					} else if (hovered->module->paramQuantities.empty()) {
+						nvgBeginPath(vg);
+						nvgRoundedRect(vg, r.pos.x + 1.f, r.pos.y + 1.f, r.size.x - 2.f, r.size.y - 2.f, 3.f);
+						nvgStrokeColor(vg, nvgRGBA(0x94, 0xa3, 0xb8, 160));
+						nvgStrokeWidth(vg, 1.5f);
+						nvgStroke(vg);
+						drawBadge(vg, r.pos.x + 4.f, r.pos.y + 4.f,
+							"No params", nvgRGBA(0x47, 0x55, 0x69, 220), nvgRGB(0xe2, 0xe8, 0xf0));
+					} else {
+						int existingIdx = module->findDeviceIndex(hovered->module->id);
+						if (existingIdx >= 0) {
+							nvgBeginPath(vg);
+							nvgRoundedRect(vg, r.pos.x + 1.f, r.pos.y + 1.f, r.size.x - 2.f, r.size.y - 2.f, 3.f);
+							nvgFillColor(vg, nvgRGBA(0x38, 0xbd, 0xf8, 32));
+							nvgFill(vg);
+							nvgStrokeColor(vg, nvgRGBA(0x38, 0xbd, 0xf8, 240));
+							nvgStrokeWidth(vg, 2.6f);
+							nvgStroke(vg);
+							drawBadge(vg, r.pos.x + 4.f, r.pos.y + 4.f,
+								"Added #" + std::to_string(existingIdx + 1),
+								nvgRGBA(0x02, 0x84, 0xc7, 240), nvgRGB(0xff, 0xff, 0xff));
+						} else {
+							nvgBeginPath(vg);
+							nvgRoundedRect(vg, r.pos.x + 1.f, r.pos.y + 1.f, r.size.x - 2.f, r.size.y - 2.f, 3.f);
+							nvgFillColor(vg, nvgRGBA(0xf5, 0x9e, 0x0b, 38));
+							nvgFill(vg);
+							nvgStrokeColor(vg, nvgRGBA(0xf5, 0x9e, 0x0b, 245));
+							nvgStrokeWidth(vg, 2.8f);
+							nvgStroke(vg);
+							drawBadge(vg, r.pos.x + 4.f, r.pos.y + 4.f,
+								"+ Add", nvgRGBA(0xd9, 0x77, 0x06, 245), nvgRGB(0xff, 0xff, 0xff));
+						}
+					}
+				}
+			}
+		}
+
+		nvgRestore(vg);
+	}
+};
+
 struct McuBridgeWidget : app::ModuleWidget {
 	McuBridge* bridgeModule = nullptr;
 	TargetHighlightOverlay* highlightOverlay = nullptr;
+	RackPickOverlay* pickOverlay = nullptr;
 
 	uint64_t lastHandledSwitchSeq = 0;
 	bool scrollAnimActive = false;
@@ -2333,6 +2577,15 @@ struct McuBridgeWidget : app::ModuleWidget {
 	math::Vec lastAppliedScrollOffset;
 
 	~McuBridgeWidget() override {
+		if (pickOverlay) {
+			RackPickOverlay* ov = pickOverlay;
+			pickOverlay = nullptr;
+			ov->ownerSlot = nullptr;
+			if (ov->parent) {
+				ov->parent->removeChild(ov);
+			}
+			delete ov;
+		}
 		if (highlightOverlay) {
 			TargetHighlightOverlay* ov = highlightOverlay;
 			highlightOverlay = nullptr;
@@ -2462,6 +2715,12 @@ struct McuBridgeWidget : app::ModuleWidget {
 			}
 
 			menu->addChild(new ui::MenuSeparator());
+			menu->addChild(createBoolMenuItem("Add Multiple Devices...", "Shift++",
+				[module]() { return module->pickMode == PickMode::Multi; },
+				[module](bool val) {
+					module->pickMode = val ? PickMode::Multi : PickMode::None;
+				}
+			));
 			menu->addChild(createSubmenuItem("Add Module from Patch", "", [module](ui::Menu* sub) {
 				if (!APP || !APP->engine) return;
 				std::vector<int64_t> ids = module->getPatchControllableModuleIds();
@@ -2560,6 +2819,9 @@ struct McuBridgeWidget : app::ModuleWidget {
 		scroll->box.pos = math::Vec(8.f, 97.f);
 		scroll->box.size = math::Vec(224.f, 262.f);
 		scroll->module = module;
+		if (!module) {
+			scroll->populateBrowserPreview();
+		}
 		addChild(scroll);
 	}
 
@@ -2728,13 +2990,27 @@ struct McuBridgeWidget : app::ModuleWidget {
 					highlightOverlay->visible = false;
 					APP->scene->rack->addChild(highlightOverlay);
 				}
+				if (!pickOverlay) {
+					pickOverlay = new RackPickOverlay();
+					pickOverlay->module = bridgeModule;
+					pickOverlay->ownerSlot = &pickOverlay;
+					pickOverlay->visible = false;
+					APP->scene->rack->addChild(pickOverlay);
+				}
+
+				if (bridgeModule->isPicking()) {
+					pickOverlay->box = math::Rect(math::Vec(0.f, 0.f), APP->scene->rack->box.size);
+					pickOverlay->visible = true;
+				} else {
+					pickOverlay->visible = false;
+				}
 
 				const AssociatedDevice* dev = bridgeModule->getActiveDevice();
 				app::ModuleWidget* targetMw = (dev && !bridgeModule->deviceSelectMode)
 					? APP->scene->rack->getModule(dev->moduleId)
 					: nullptr;
 
-				if (targetMw && bridgeModule->highlightControlledModule) {
+				if (targetMw && bridgeModule->highlightControlledModule && !bridgeModule->isPicking()) {
 					float p = TargetHighlightOverlay::pad();
 					highlightOverlay->box = targetMw->box.grow(math::Vec(p, p));
 					highlightOverlay->visible = true;
@@ -2855,7 +3131,6 @@ struct McuBridgeWidget : app::ModuleWidget {
 				}
 			}
 		));
-		menu->addChild(createBoolPtrMenuItem("Show device name on switch", "", &mod->showDeviceBannerOnSelect));
 		menu->addChild(createBoolMenuItem("Show parameter indicators on target", "",
 			[mod]() { return mod->showParamIndicators; },
 			[mod](bool val) {
@@ -2882,13 +3157,10 @@ struct McuBridgeWidget : app::ModuleWidget {
 				mod->syncAdjacentModules();
 			}
 		));
-		menu->addChild(createBoolMenuItem("Device Select Mode", "",
-			[mod]() { return mod->deviceSelectMode; },
+		menu->addChild(createBoolMenuItem("Add Multiple Devices", "Shift++",
+			[mod]() { return mod->pickMode == PickMode::Multi; },
 			[mod](bool val) {
-				mod->deviceSelectMode = val;
-				mod->refreshParamHandles();
-				if (mod->protocol) mod->protocol->forceFullSync();
-				mod->immediateFlushNeeded = true;
+				mod->pickMode = val ? PickMode::Multi : PickMode::None;
 			}
 		));
 

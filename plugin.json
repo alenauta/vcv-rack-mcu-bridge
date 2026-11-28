@@ -1,15 +1,15 @@
 {
-  "slug": "McuBridge",
-  "name": "MCU Bridge",
+  "slug": "Nauta",
+  "name": ".:nauta:.",
   "version": "2.0.0",
   "license": "MIT",
-  "brand": "Nauta",
+  "brand": ".:nauta:.",
   "author": "nauta",
   "authorEmail": "",
-  "authorUrl": "",
-  "pluginUrl": "",
-  "manualUrl": "",
-  "sourceUrl": "",
+  "authorUrl": "https://github.com/alenauta",
+  "pluginUrl": "https://github.com/alenauta/vcv-rack-mcu-bridge",
+  "manualUrl": "https://github.com/alenauta/vcv-rack-mcu-bridge/blob/main/MANUAL.md",
+  "sourceUrl": "https://github.com/alenauta/vcv-rack-mcu-bridge",
   "donateUrl": "",
   "changelogUrl": "",
   "modules": [
@@ -20,8 +20,8 @@
       "tags": [
         "MIDI",
         "Controller",
-        "Utility",
-        "Hardware clone"
+        "External",
+        "Utility"
       ]
     }
   ]

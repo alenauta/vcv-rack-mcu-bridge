@@ -17,7 +17,7 @@ SOURCES += $(wildcard src/*.cpp)
 # The compiled plugin and "plugin.json" are automatically added.
 DISTRIBUTABLES += res
 DISTRIBUTABLES += $(wildcard LICENSE*)
-DISTRIBUTABLES += README.md PROTOCOL.md
+DISTRIBUTABLES += README.md MANUAL.md PROTOCOL.md
 
 # Include the Rack plugin Makefile framework
 include $(RACK_DIR)/plugin.mk
