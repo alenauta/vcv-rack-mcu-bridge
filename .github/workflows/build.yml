@@ -17,8 +17,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install build tools
-        run: sudo apt-get update && sudo apt-get install -y jq zstd unzip curl
+      - name: Install build tools and Rack runtime libs for unit tests
+        run: sudo apt-get update && sudo apt-get install -y jq zstd unzip curl libjack-jackd2-0 libpulse0
 
       - name: Download Rack SDK (lin-x64)
         run: |
@@ -37,7 +37,7 @@ jobs:
 
   build-macos:
     name: Build (${{ matrix.platform }})
-    runs-on: macos-14
+    runs-on: macos-latest
     strategy:
       fail-fast: false
       matrix:
@@ -88,13 +88,13 @@ jobs:
         with:
           msystem: MINGW64
           update: true
+          path-type: inherit
           install: >-
             mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-jq
-            mingw-w64-x86_64-zstd
             make
             unzip
             curl
+            zstd
 
       - name: Download Rack SDK (win-x64)
         run: |
@@ -103,7 +103,9 @@ jobs:
           rm Rack-SDK.zip
 
       - name: Build and package
-        run: make RACK_DIR=../Rack-SDK all dist
+        run: |
+          which jq
+          make RACK_DIR=../Rack-SDK all dist
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
