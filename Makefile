@@ -27,7 +27,7 @@ TEST_SOURCES := tests/test_main.cpp src/ModuleProfile.cpp src/McuProtocol.cpp
 TEST_BIN := build/test_runner
 
 test: $(TEST_BIN)
-	./$(TEST_BIN)
+	DYLD_LIBRARY_PATH=$(abspath $(RACK_DIR)) ./$(TEST_BIN)
 
 $(TEST_BIN): $(TEST_SOURCES) src/ModuleProfile.hpp src/McuProtocol.hpp src/SurfaceProtocol.hpp
 	@mkdir -p build

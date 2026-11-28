@@ -1,4 +1,4 @@
-# MCU Bridge MIDI Protocol Specification (for DIY RP2040 / ESP32 Firmware & Standard MCU Surfaces)
+# MCU Bridge MIDI Protocol Specification (Mackie Control Universal)
 
 MCU Bridge speaks standard **Mackie Control Universal (MCU)** over USB-MIDI, plus the optional Behringer X-Touch LCD color SysEx extension.
 
@@ -32,23 +32,6 @@ Each byte `ci` is `0..7`:
 - `5` = Magenta (momentary button idle)
 - `6` = Cyan (continuous parameter)
 - `7` = White
-
-### Nauta MCU Extended Independent Strip Metadata (SysEx `0x73`)
-```text
-F0 00 00 66 <ID> 73 <strip> <name ASCII> 1F <value ASCII> 1F <unit ASCII> F7
-```
-- Optional extension emitted alongside standard `0x12` 7-char LCD packets (ignored by standard MCU surfaces).
-- `<strip>` is `0x00..0x07`; fields are separated by ASCII Unit Separator (`0x1F`) and sanitized to 7-bit printable ASCII (`0x20..0x7E`):
-  - `name` (up to 19 chars): full parameter label, custom label, or spacer divider label.
-  - `value` (up to 14 chars): pure numeric value or discrete state label (unit already split out).
-  - `unit` (up to 8 chars): independent unit of measure (`Hz`, `kHz`, `%`, `dB`, `BPM`, `ms`, `V`, etc.).
-- Named spacers send a non-empty `name` with empty `value`, empty `unit`, and color `0` (`Off`).
-
-### Nauta MCU Temporary Banner Toast (SysEx `0x74`)
-```text
-F0 00 00 66 <ID> 74 <duration_100ms> <title ASCII> 1F <subtitle ASCII> F7
-```
-- Displays a brief framed banner on Display 1 (e.g. module name + `DEVICE 2/3` when switching devices), auto-dismissed after `<duration_100ms> * 100 ms` (clamped `200..5000 ms`) or immediately when any encoder is turned.
 
 ### Motorized Faders (14-bit Pitch Bend)
 ```text

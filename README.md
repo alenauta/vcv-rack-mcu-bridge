@@ -1,14 +1,13 @@
 # VCV Rack MCU Bridge
 
-A 16 HP **VCV Rack 2** plugin (`MCU Bridge` by `.:nauta:.`) that bidirectionally bridges VCV Rack module parameters (names, independent formatted values + units, and normalized positions) to **Mackie Control Universal (MCU)** surfaces and custom DIY hardware controllers such as [Nauta MCU](https://github.com/alenauta/nauta-mcu).
+A 16 HP **VCV Rack 2** plugin (`MCU Bridge` by `.:nauta:.`) that bidirectionally bridges VCV Rack module parameters (names, formatted values + units, and normalized positions) to **Mackie Control Universal (MCU)** compatible control surfaces.
 
 ## Features
 
-- **Bidirectional MCU transport** (`src/McuProtocol.*`) behind a protocol-agnostic `SurfaceProtocol` interface (`src/SurfaceProtocol.hpp`) so OSC or custom transports can be added cleanly later.
-- **Nauta MCU extensions (backwards-compatible with standard MCU):**
-  - Independent full parameter names, values, and units (`SysEx 0x73`) so long names or values never clip units on hardware OLEDs.
-  - Optional Display-1 device-name banner toast on module switch (`SysEx 0x74`).
-  - Per-strip type/color hints (`SysEx 0x72`) and full press + release forwarding for momentary buttons (with 40 ms minimum pulse protection) and smooth integer stepping for wide snapped knobs.
+- **Bidirectional MCU transport** (`src/McuProtocol.*`) behind a protocol-agnostic `SurfaceProtocol` interface (`src/SurfaceProtocol.hpp`) so OSC or other transports can be added cleanly later.
+- **Full MCU control & feedback:**
+  - Incremental 2x56 scribble strip LCD updates (`SysEx 0x12`) with smart 7-character label and value formatting.
+  - Optional per-strip X-Touch compatible color hints (`SysEx 0x72`), full press + release forwarding for momentary buttons (with 40 ms minimum pulse protection), and smooth integer stepping for wide snapped knobs.
 - **16 HP high-contrast Light & Dark panel:**
   - Switchable **Follow Rack / Dark / Light** panel themes (`McuBridge.svg` and `McuBridgeLight.svg`).
   - Clickable **`● MIDI`** status pill in the header.

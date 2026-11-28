@@ -70,7 +70,7 @@ Every parameter exposed by the active module appears here by default:
   - **Add Multiple Devices (`Shift++`)**: Toggle multi-add rack picking mode.
 - **MCU Protocol**:
   - **MCU Model ID**: `MCU Pro (0x14)`, `Logic Control (0x10)`, `MCU XT (0x15)`, or `Logic Control XT (0x11)`.
-  - **Send Strip Colors (SysEx 0x72)**: Toggle Behringer X-Touch / DIY color SysEx hints (cyan = continuous, green = latching switch, magenta/red = momentary button).
+  - **Send Strip Colors (SysEx 0x72)**: Toggle Behringer X-Touch compatible strip color SysEx hints (cyan = continuous, green = latching switch, magenta/red = momentary button).
   - **V-Pot LED Ring Mode**: `Single Dot`, `Boost / Cut`, `Wrap (Fill)`, or `Spread`.
 
 ---
@@ -99,4 +99,4 @@ Every parameter exposed by the active module appears here by default:
 | Shift | Note `0x46` | Fine encoder resolution and Shift shortcuts |
 | Global View | Note `0x33` | Force full hardware resync |
 
-For full SysEx details (including standard 2x56 LCD `0x12`, X-Touch color `0x72`, and Nauta MCU extended metadata `0x73`/`0x74`), see [PROTOCOL.md](PROTOCOL.md).
+For full MCU MIDI and SysEx details (including standard 2x56 LCD `0x12` and X-Touch color `0x72`), see [PROTOCOL.md](PROTOCOL.md).
